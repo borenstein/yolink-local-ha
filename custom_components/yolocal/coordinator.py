@@ -27,6 +27,26 @@ _LOGGER = logging.getLogger(__name__)
 UPDATE_INTERVAL = timedelta(minutes=5)
 
 
+def _merge_device_state(
+    existing: dict[str, Any], incoming: dict[str, Any]
+) -> dict[str, Any]:
+    """Merge an event payload, folding a flat ``state`` into a nested one.
+
+    ``MotionSensor.Alert`` publishes ``{"state": "alert"}`` while ``getState``
+    reports ``{"state": {"state": ..., "battery": ...}}``. Merge the scalar
+    into the cached dict so siblings such as battery survive.
+    """
+    if isinstance(existing.get("state"), dict) and isinstance(
+        incoming.get("state"), str
+    ):
+        return {
+            **existing,
+            **incoming,
+            "state": {**existing["state"], "state": incoming["state"]},
+        }
+    return {**existing, **incoming}
+
+
 class YoLocalCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     """Coordinator for YoLink Local devices.
 
@@ -133,7 +153,7 @@ class YoLocalCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             return
 
         existing = self._states.get(device_id, {})
-        self._states[device_id] = {**existing, **event.data}
+        self._states[device_id] = _merge_device_state(existing, event.data)
         self.async_set_updated_data(self._states.copy())
 
     def get_state(self, device_id: str) -> dict[str, Any]:
